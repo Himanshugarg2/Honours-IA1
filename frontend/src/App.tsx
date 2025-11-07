@@ -1,23 +1,44 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 interface PredictionResponse {
   predicted_pm25: number;
 }
 
+interface DayData {
+  date: string;
+  day: string;
+  value: number;
+}
+
 export default function App() {
-  const [pm25Values, setPm25Values] = useState<number[]>(Array(7).fill(0));
+  const [daysData, setDaysData] = useState<DayData[]>([]);
   const [prediction, setPrediction] = useState<number | null>(null);
   const [aqiLevel, setAqiLevel] = useState<string>("");
   const [loading, setLoading] = useState(false);
 
-  // Handle input changes for 7-day PM2.5 values
+  // Generate last 7 days automatically
+  useEffect(() => {
+    const today = new Date();
+    const last7Days = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date();
+      d.setDate(today.getDate() - (6 - i)); // oldest first
+      return {
+        date: d.toISOString().split("T")[0], // YYYY-MM-DD
+        day: d.toLocaleDateString("en-US", { weekday: "short" }), // e.g., Mon, Tue
+        value: 0,
+      };
+    });
+    setDaysData(last7Days);
+  }, []);
+
+  // Handle input change
   const handleChange = (index: number, value: string) => {
-    const newVals = [...pm25Values];
-    newVals[index] = parseFloat(value) || 0;
-    setPm25Values(newVals);
+    const updated = [...daysData];
+    updated[index].value = parseFloat(value) || 0;
+    setDaysData(updated);
   };
 
-  // Determine AQI category color and text
+  // AQI color category
   const getAqiCategory = (value: number) => {
     if (value <= 50) return { text: "Good 🌿", color: "text-green-600" };
     if (value <= 100) return { text: "Moderate 🌤️", color: "text-yellow-600" };
@@ -27,10 +48,12 @@ export default function App() {
     return { text: "Hazardous 💀", color: "text-rose-700" };
   };
 
-  // Send data to FastAPI backend
+  // Send data to FastAPI
   const handlePredict = async () => {
     setLoading(true);
     try {
+      const pm25Values = daysData.map((d) => d.value);
+
       const res = await fetch("http://127.0.0.1:8000/predict", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -38,9 +61,9 @@ export default function App() {
       });
 
       const data: PredictionResponse = await res.json();
-      const value = Number(data.predicted_pm25.toFixed(1)); // ✅ no *500 scaling now
-
+      const value = Number(data.predicted_pm25.toFixed(1));
       setPrediction(value);
+
       const aqi = getAqiCategory(value);
       setAqiLevel(`${aqi.text}`);
     } catch (err) {
@@ -56,17 +79,24 @@ export default function App() {
         Delhi PM₂.₅ Predictor
       </h1>
 
-      {/* Input grid */}
-      <div className="grid grid-cols-3 sm:grid-cols-7 gap-3 mb-6">
-        {pm25Values.map((val, i) => (
-          <input
+      {/* Input grid with date and day */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
+        {daysData.map((d, i) => (
+          <div
             key={i}
-            type="number"
-            className="w-24 border border-gray-300 rounded p-2 text-center shadow-sm focus:ring-2 focus:ring-blue-400"
-            value={val || ""}
-            onChange={(e) => handleChange(i, e.target.value)}
-            placeholder={`Day ${i + 1}`}
-          />
+            className="flex flex-col items-center bg-white rounded shadow p-3"
+          >
+            <p className="text-sm font-medium text-gray-700">
+              {d.day} <span className="text-gray-500 text-xs">({d.date})</span>
+            </p>
+            <input
+              type="number"
+              className="w-20 border border-gray-300 rounded p-2 text-center mt-1 focus:ring-2 focus:ring-blue-400"
+              value={d.value || ""}
+              onChange={(e) => handleChange(i, e.target.value)}
+              placeholder="PM₂.₅"
+            />
+          </div>
         ))}
       </div>
 
